@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SpamSense — Email Classifier</title>
+  <meta name="description" content="Minimal AI-powered spam email detector using Naive Bayes and SVM ensemble classification." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ── Reset & tokens ───────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:         #141414;
+      --surface:    #1c1c1c;
+      --surface-2:  #242424;
+      --surface-3:  #2c2c2c;
+      --border:     #2e2e2e;
+      --border-2:   #3a3a3a;
+      --text:       #e8e8e8;
+      --text-muted: #6b6b6b;
+      --text-dim:   #9a9a9a;
+      --accent:     #c9f542;       /* electric lime — verdict highlight */
+      --spam:       #ff5c5c;
+      --spam-dim:   rgba(255,92,92,0.12);
+      --legit:      #42d9a1;
+      --legit-dim:  rgba(66,217,161,0.12);
+      --radius:     10px;
+      --radius-sm:  6px;
+      --mono:       'JetBrains Mono', monospace;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Layout ───────────────────────────────── */
+    .shell {
+      max-width: 760px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 56px 24px 80px;
+      display: flex;
+      flex-direction: column;
+      gap: 32px;
+    }
+
+    /* ── Header ───────────────────────────────── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .logo-icon {
+      width: 32px;
+      height: 32px;
+      background: var(--accent);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .logo-icon svg { display: block; }
+
+    .logo-text {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.3px;
+      color: var(--text);
+    }
+
+    .logo-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-weight: 400;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+    }
+
+    .status-pill {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11px;
+      color: var(--text-muted);
+      font-family: var(--mono);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 5px 10px;
+      border-radius: 100px;
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #555;
+      transition: background 0.4s;
+    }
+
+    .status-dot.ready { background: var(--legit); box-shadow: 0 0 6px var(--legit); }
+    .status-dot.busy  { background: var(--accent); animation: pulse 1s infinite; }
+    .status-dot.error { background: var(--spam); }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.4; }
+    }
+
+    /* ── Input card ───────────────────────────── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .card-header {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .card-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .char-count {
+      font-size: 11px;
+      font-family: var(--mono);
+      color: var(--text-muted);
+    }
+
+    #email-input {
+      width: 100%;
+      background: transparent;
+      border: none;
+      outline: none;
+      resize: none;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 13px;
+      line-height: 1.7;
+      padding: 18px;
+      min-height: 160px;
+      caret-color: var(--accent);
+    }
+
+    #email-input::placeholder { color: var(--text-muted); }
+
+    .card-footer {
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .sample-btns {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .sample-btn {
+      font-size: 11px;
+      font-family: var(--mono);
+      color: var(--text-muted);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: color 0.2s, border-color 0.2s;
+    }
+
+    .sample-btn:hover { color: var(--text); border-color: var(--border-2); }
+
+    .analyze-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--accent);
+      color: #111;
+      border: none;
+      border-radius: var(--radius-sm);
+      padding: 8px 18px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.1s;
+      white-space: nowrap;
+    }
+
+    .analyze-btn:hover   { opacity: 0.9; }
+    .analyze-btn:active  { transform: scale(0.97); }
+    .analyze-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .analyze-btn .spinner {
+      width: 13px; height: 13px;
+      border: 2px solid #111;
+      border-top-color: transparent;
+      border-radius: 50%;
+      animation: spin 0.6s linear infinite;
+      display: none;
+    }
+
+    .analyze-btn.loading .spinner { display: block; }
+    .analyze-btn.loading .btn-text { display: none; }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Results area ─────────────────────────── */
+    #results {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      opacity: 0;
+      transform: translateY(12px);
+      transition: opacity 0.4s ease, transform 0.4s ease;
+      pointer-events: none;
+    }
+
+    #results.visible {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+
+    /* ── Verdict banner ───────────────────────── */
+    .verdict-banner {
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      padding: 24px 24px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      transition: border-color 0.4s, background 0.4s;
+    }
+
+    .verdict-banner.spam  { border-color: var(--spam);  background: var(--spam-dim); }
+    .verdict-banner.legit { border-color: var(--legit); background: var(--legit-dim); }
+
+    .verdict-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .verdict-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--text-muted);
+      font-weight: 500;
+      margin-bottom: 6px;
+    }
+
+    .verdict-text {
+      font-size: 36px;
+      font-weight: 600;
+      letter-spacing: -1px;
+      line-height: 1;
+      transition: color 0.4s;
+    }
+
+    .verdict-text.spam  { color: var(--spam); }
+    .verdict-text.legit { color: var(--legit); }
+
+    .verdict-emoji {
+      font-size: 32px;
+      line-height: 1;
+    }
+
+    /* Signal bar */
+    .signal-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .signal-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+    }
+
+    .signal-name { color: var(--text-muted); }
+
+    .signal-pct {
+      font-family: var(--mono);
+      font-size: 12px;
+      transition: color 0.4s;
+    }
+
+    .signal-track {
+      height: 5px;
+      background: var(--surface-3);
+      border-radius: 100px;
+      overflow: hidden;
+    }
+
+    .signal-fill {
+      height: 100%;
+      border-radius: 100px;
+      width: 0%;
+      transition: width 0.8s cubic-bezier(0.16, 1, 0.3, 1), background 0.4s;
+    }
+
+    .signal-fill.spam  { background: var(--spam); }
+    .signal-fill.legit { background: var(--legit); }
+
+    /* ── Trigger words ────────────────────────── */
+    .words-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .words-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .word-tag {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      background: var(--surface-2);
+      animation: tagPop 0.3s ease backwards;
+    }
+
+    @keyframes tagPop {
+      from { opacity: 0; transform: scale(0.85); }
+      to   { opacity: 1; transform: scale(1); }
+    }
+
+    .no-words {
+      font-size: 12px;
+      color: var(--text-muted);
+      font-style: italic;
+    }
+
+    /* ── Model comparison strip ───────────────── */
+    .model-strip {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .model-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .model-name {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .model-verdict {
+      font-size: 15px;
+      font-weight: 600;
+      transition: color 0.4s;
+    }
+
+    .model-verdict.spam  { color: var(--spam); }
+    .model-verdict.legit { color: var(--legit); }
+
+    .model-conf {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .model-conf-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+    }
+
+    .model-conf-label { color: var(--text-muted); }
+
+    .model-conf-val {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
+    .mini-track {
+      height: 3px;
+      background: var(--surface-3);
+      border-radius: 100px;
+      overflow: hidden;
+    }
+
+    .mini-fill {
+      height: 100%;
+      border-radius: 100px;
+      width: 0%;
+      transition: width 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.2s;
+    }
+
+    .mini-fill.spam  { background: var(--spam); }
+    .mini-fill.legit { background: var(--legit); }
+
+    /* ── Agree/disagree badge ─────────────────── */
+    .consensus {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      font-size: 11px;
+      color: var(--text-muted);
+      padding: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-family: var(--mono);
+    }
+
+    .consensus-dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+    }
+
+    /* ── Empty state ──────────────────────────── */
+    .empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 48px 0;
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+
+    .empty-icon {
+      width: 40px; height: 40px;
+      border-radius: 10px;
+      border: 1px dashed var(--border-2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      opacity: 0.5;
+    }
+
+    /* ── Footer ───────────────────────────────── */
+    footer {
+      margin-top: auto;
+      padding: 20px 24px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      font-size: 11px;
+      color: var(--text-muted);
+      font-family: var(--mono);
+    }
+
+    footer span { opacity: 0.5; }
+
+    /* ── Responsive ───────────────────────────── */
+    @media (max-width: 520px) {
+      .model-strip { grid-template-columns: 1fr; }
+      .verdict-text { font-size: 28px; }
+      .sample-btns { display: none; }
+      header { flex-direction: column; gap: 12px; align-items: flex-start; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="shell">
+
+  <!-- ── Header ── -->
+  <header>
+    <div class="logo">
+      <div class="logo-icon">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+          <path d="M2 3h12l-6 6L2 3z" fill="#111" stroke="#111" stroke-linejoin="round"/>
+          <path d="M2 3v9a1 1 0 001 1h10a1 1 0 001-1V3" stroke="#111" stroke-width="1.4" fill="none"/>
+        </svg>
+      </div>
+      <div>
+        <div class="logo-text">SpamSense</div>
+        <div class="logo-sub">Email Classifier</div>
+      </div>
+    </div>
+    <div class="status-pill" id="status-pill">
+      <div class="status-dot" id="status-dot"></div>
+      <span id="status-text">connecting…</span>
+    </div>
+  </header>
+
+  <!-- ── Input card ── -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-label">Email Content</span>
+      <span class="char-count" id="char-count">0 chars</span>
+    </div>
+    <textarea
+      id="email-input"
+      placeholder="Paste or type an email here…&#10;&#10;Subject: You've won a prize!&#10;Dear user, congratulations! Click here to claim your free reward…"
+      spellcheck="false"
+      aria-label="Email content to analyze"
+    ></textarea>
+    <div class="card-footer">
+      <div class="sample-btns">
+        <button class="sample-btn" id="sample-spam" aria-label="Load spam sample">sample spam</button>
+        <button class="sample-btn" id="sample-legit" aria-label="Load legitimate sample">sample legit</button>
+        <button class="sample-btn" id="clear-btn" aria-label="Clear input">clear</button>
+      </div>
+      <button class="analyze-btn" id="analyze-btn" aria-label="Analyze email">
+        <span class="btn-text">Analyze →</span>
+        <div class="spinner"></div>
+      </button>
+    </div>
+  </div>
+
+  <!-- ── Results ── -->
+  <div id="results" role="region" aria-label="Classification results" aria-live="polite">
+
+    <!-- Verdict banner -->
+    <div class="verdict-banner" id="verdict-banner">
+      <div class="verdict-top">
+        <div>
+          <div class="verdict-label">Verdict</div>
+          <div class="verdict-text" id="verdict-text">—</div>
+        </div>
+        <div class="verdict-emoji" id="verdict-emoji"></div>
+      </div>
+
+      <!-- Signal bar -->
+      <div class="signal-wrap">
+        <div class="signal-meta">
+          <span class="signal-name">Spam probability</span>
+          <span class="signal-pct" id="signal-pct">—</span>
+        </div>
+        <div class="signal-track">
+          <div class="signal-fill" id="signal-fill"></div>
+        </div>
+      </div>
+
+      <!-- Trigger words -->
+      <div class="words-row" id="words-row">
+        <span class="words-label">Signals —</span>
+      </div>
+    </div>
+
+    <!-- Model comparison -->
+    <div class="model-strip">
+      <div class="model-card" id="nb-card">
+        <div class="model-name">Naive Bayes</div>
+        <div class="model-verdict" id="nb-verdict">—</div>
+        <div class="model-conf">
+          <div class="model-conf-row">
+            <span class="model-conf-label">confidence</span>
+            <span class="model-conf-val" id="nb-conf">—</span>
+          </div>
+          <div class="mini-track">
+            <div class="mini-fill" id="nb-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="model-card" id="svm-card">
+        <div class="model-name">SVM (Linear)</div>
+        <div class="model-verdict" id="svm-verdict">—</div>
+        <div class="model-conf">
+          <div class="model-conf-row">
+            <span class="model-conf-label">confidence</span>
+            <span class="model-conf-val" id="svm-conf">—</span>
+          </div>
+          <div class="mini-track">
+            <div class="mini-fill" id="svm-fill"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Consensus -->
+    <div class="consensus" id="consensus-row">
+      <span class="consensus-dot" id="consensus-dot"></span>
+      <span id="consensus-text">—</span>
+    </div>
+
+  </div>
+
+  <!-- Empty placeholder (shown before first analysis) -->
+  <div class="empty-state" id="empty-state">
+    <div class="empty-icon">✉</div>
+    <span>Paste an email and hit Analyze</span>
+  </div>
+
+</div>
+
+<!-- ── Footer ── -->
+<footer>
+  <span>NB · SVM ensemble</span>
+  <span>·</span>
+  <span>TF-IDF features</span>
+  <span>·</span>
+  <span>SMS Spam Collection</span>
+</footer>
+
+<script>
+  // ── Sample texts ──────────────────────────────
+  const SPAM_SAMPLE = `Subject: URGENT - You've been selected!
+
+Congratulations! You have been SELECTED to receive a FREE £1000 Amazon gift card. This is a LIMITED TIME offer exclusively for you.
+
+CLAIM NOW: Text WIN to 85023. No strings attached. 100% FREE guaranteed prize. Act within 24 hours or your reward will expire.
+
+Click here to claim your prize immediately: http://win-free-prize.example.com
+
+This is not a scam. You are our lucky winner today!`;
+
+  const LEGIT_SAMPLE = `Hi Sarah,
+
+Just following up on our meeting from yesterday. I've attached the updated project timeline and the revised budget spreadsheet you requested.
+
+Could you let me know if Thursday at 2 PM works for a quick call to go over the Q4 targets? I want to make sure we're aligned before the board presentation.
+
+Also, don't forget the team lunch is at noon on Friday — Kim mentioned she'll be joining remotely.
+
+Best,
+Marcus`;
+
+  // ── DOM refs ──────────────────────────────────
+  const emailInput   = document.getElementById('email-input');
+  const charCount    = document.getElementById('char-count');
+  const analyzeBtn   = document.getElementById('analyze-btn');
+  const statusDot    = document.getElementById('status-dot');
+  const statusText   = document.getElementById('status-text');
+  const results      = document.getElementById('results');
+  const emptyState   = document.getElementById('empty-state');
+
+  const verdictBanner = document.getElementById('verdict-banner');
+  const verdictText   = document.getElementById('verdict-text');
+  const verdictEmoji  = document.getElementById('verdict-emoji');
+  const signalFill    = document.getElementById('signal-fill');
+  const signalPct     = document.getElementById('signal-pct');
+  const wordsRow      = document.getElementById('words-row');
+
+  const nbVerdict  = document.getElementById('nb-verdict');
+  const nbConf     = document.getElementById('nb-conf');
+  const nbFill     = document.getElementById('nb-fill');
+  const svmVerdict = document.getElementById('svm-verdict');
+  const svmConf    = document.getElementById('svm-conf');
+  const svmFill    = document.getElementById('svm-fill');
+
+  const consensusDot  = document.getElementById('consensus-dot');
+  const consensusText = document.getElementById('consensus-text');
+
+  // ── Health check ─────────────────────────────
+  async function checkHealth() {
+    try {
+      const r = await fetch('/health', { signal: AbortSignal.timeout(4000) });
+      if (r.ok) {
+        statusDot.className  = 'status-dot ready';
+        statusText.textContent = 'model ready';
+      } else throw new Error();
+    } catch {
+      statusDot.className  = 'status-dot error';
+      statusText.textContent = 'offline';
+    }
+  }
+
+  checkHealth();
+
+  // ── Character counter ─────────────────────────
+  emailInput.addEventListener('input', () => {
+    const n = emailInput.value.length;
+    charCount.textContent = n === 0 ? '0 chars' : `${n.toLocaleString()} chars`;
+  });
+
+  // ── Sample buttons ────────────────────────────
+  document.getElementById('sample-spam').addEventListener('click', () => {
+    emailInput.value = SPAM_SAMPLE;
+    emailInput.dispatchEvent(new Event('input'));
+  });
+
+  document.getElementById('sample-legit').addEventListener('click', () => {
+    emailInput.value = LEGIT_SAMPLE;
+    emailInput.dispatchEvent(new Event('input'));
+  });
+
+  document.getElementById('clear-btn').addEventListener('click', () => {
+    emailInput.value = '';
+    emailInput.dispatchEvent(new Event('input'));
+    hideResults();
+  });
+
+  // ── Keyboard shortcut ─────────────────────────
+  emailInput.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') analyze();
+  });
+
+  analyzeBtn.addEventListener('click', analyze);
+
+  // ── Core analyze ─────────────────────────────
+  async function analyze() {
+    const text = emailInput.value.trim();
+    if (!text) { emailInput.focus(); return; }
+
+    setLoading(true);
+
+    try {
+      const r = await fetch('/predict', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+        signal: AbortSignal.timeout(10000),
+      });
+
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const d = await r.json();
+      renderResults(d);
+    } catch (err) {
+      showError(err.message || 'Request failed');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // ── Render ────────────────────────────────────
+  function renderResults(d) {
+    const isSpam = d.label === 'SPAM';
+    const cls    = isSpam ? 'spam' : 'legit';
+
+    // Verdict
+    verdictBanner.className = `verdict-banner ${cls}`;
+    verdictText.className   = `verdict-text ${cls}`;
+    verdictText.textContent = d.label;
+    verdictEmoji.textContent = isSpam ? '🚨' : '✅';
+
+    // Signal bar
+    const pct = Math.round(d.spam_score * 100);
+    signalPct.textContent = `${pct}%`;
+    signalFill.className  = `signal-fill ${cls}`;
+    // Trigger reflow for animation
+    signalFill.style.width = '0%';
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        signalFill.style.width = `${pct}%`;
+      });
+    });
+
+    // Trigger words
+    wordsRow.innerHTML = '<span class="words-label">Signals —</span>';
+    if (d.top_words && d.top_words.length) {
+      d.top_words.forEach((w, i) => {
+        const tag = document.createElement('span');
+        tag.className = 'word-tag';
+        tag.textContent = w;
+        tag.style.animationDelay = `${i * 60}ms`;
+        wordsRow.appendChild(tag);
+      });
+    } else {
+      const none = document.createElement('span');
+      none.className = 'no-words';
+      none.textContent = isSpam ? 'no strong features found' : 'no spam signals';
+      wordsRow.appendChild(none);
+    }
+
+    // NB card
+    const nbIsSpam = d.nb.label === 'SPAM';
+    nbVerdict.className   = `model-verdict ${nbIsSpam ? 'spam' : 'legit'}`;
+    nbVerdict.textContent = d.nb.label;
+    nbConf.textContent    = `${Math.round(d.nb.confidence * 100)}%`;
+    nbFill.className      = `mini-fill ${nbIsSpam ? 'spam' : 'legit'}`;
+    nbFill.style.width    = '0%';
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      nbFill.style.width = `${Math.round(d.nb.confidence * 100)}%`;
+    }));
+
+    // SVM card
+    const svmIsSpam = d.svm.label === 'SPAM';
+    svmVerdict.className   = `model-verdict ${svmIsSpam ? 'spam' : 'legit'}`;
+    svmVerdict.textContent = d.svm.label;
+    svmConf.textContent    = `${Math.round(d.svm.confidence * 100)}%`;
+    svmFill.className      = `mini-fill ${svmIsSpam ? 'spam' : 'legit'}`;
+    svmFill.style.width    = '0%';
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      svmFill.style.width = `${Math.round(d.svm.confidence * 100)}%`;
+    }));
+
+    // Consensus
+    const agree = d.nb.label === d.svm.label;
+    consensusDot.style.background = agree ? 'var(--legit)' : 'var(--spam)';
+    consensusText.textContent = agree
+      ? `Both models agree — ${d.label}`
+      : `Models disagree — ensemble says ${d.label}`;
+
+    showResults();
+  }
+
+  function showResults() {
+    emptyState.style.display = 'none';
+    results.classList.add('visible');
+  }
+
+  function hideResults() {
+    results.classList.remove('visible');
+    emptyState.style.display = '';
+  }
+
+  function showError(msg) {
+    statusDot.className  = 'status-dot error';
+    statusText.textContent = `error: ${msg}`;
+  }
+
+  function setLoading(on) {
+    analyzeBtn.disabled = on;
+    analyzeBtn.classList.toggle('loading', on);
+    if (on) {
+      statusDot.className  = 'status-dot busy';
+      statusText.textContent = 'analyzing…';
+    } else {
+      statusDot.className  = 'status-dot ready';
+      statusText.textContent = 'model ready';
+    }
+  }
+</script>
+</body>
+</html>
